@@ -10,28 +10,62 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
 .box{padding:24px;max-width:460px}
 h1{font-size:26px;margin:0 0 10px}
 p{line-height:1.5;margin:8px 0;opacity:.85}
-a{color:#7cc4ff}
+.spinner{width:34px;height:34px;border:3px solid #2a2f36;border-top-color:#7cc4ff;border-radius:50%;margin:18px auto 0;animation:gira 1s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
 small{opacity:.55}
 </style>
 </head>
 <body>
 <div class="box">
   <h1>Mediateca</h1>
-  <p id="msg">Apro la mediateca…</p>
+  <p id="msg">Sto accendendo la mediateca…</p>
+  <div class="spinner"></div>
   <p><small id="st"></small></p>
 </div>
 <script>
 (function(){
-  var target = "__TARGET__";
   var base = "/mediateca";
   var rest = location.pathname.indexOf(base) === 0 ? location.pathname.slice(base.length) : "";
-  var url = target + (rest || "/") + location.search + location.hash;
-  document.getElementById("st").innerHTML = 'Se non parte da solo, <a href="' + url + '">tocca qui</a>.';
-  if (target.indexOf("trycloudflare.com") > -1) {
-    setTimeout(function(){ location.replace(url); }, 50);
-  } else {
-    document.getElementById("msg").textContent = "La mediateca si sta accendendo. Riprova tra poco.";
+  var suffix = (rest || "/") + location.search + location.hash;
+  var msg = document.getElementById("msg");
+  var st = document.getElementById("st");
+  var t0 = Date.now();
+  var sources = [
+    "https://raw.githubusercontent.com/Sb0zZ/mediateca/main/target.txt",
+    "https://sb0zz.github.io/mediateca/target.txt",
+    "https://cdn.jsdelivr.net/gh/Sb0zZ/mediateca@main/target.txt"
+  ];
+  function timeout(ms){ var c = new AbortController(); setTimeout(function(){ c.abort(); }, ms); return c.signal; }
+  function getTarget(i){
+    i = i || 0;
+    if (i >= sources.length) return Promise.resolve("");
+    return fetch(sources[i] + "?v=" + Date.now(), { cache: "no-store", signal: timeout(6000) })
+      .then(function(r){ return r.ok ? r.text() : ""; })
+      .then(function(t){
+        t = (t || "").trim().split(/\s+/)[0] || "";
+        if (/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(t)) return t;
+        return getTarget(i + 1);
+      })
+      .catch(function(){ return getTarget(i + 1); });
   }
+  function ready(u){
+    return fetch(u + "/api/auth/status?ping=" + Date.now(), { mode: "no-cors", cache: "no-store", signal: timeout(6000) })
+      .then(function(){ return true; })
+      .catch(function(){ return false; });
+  }
+  function loop(){
+    if (Date.now() - t0 > 20000) {
+      msg.textContent = "La mediateca si sta accendendo. Ci vuole ancora un attimo…";
+    }
+    getTarget(0).then(function(u){
+      if (!u) { st.textContent = "Riprovo tra poco…"; setTimeout(loop, 4000); return; }
+      return ready(u).then(function(ok){
+        if (ok) { location.replace(u + suffix); return; }
+        setTimeout(loop, 4000);
+      });
+    }).catch(function(){ setTimeout(loop, 4000); });
+  }
+  loop();
 })();
 </script>
 </body>
